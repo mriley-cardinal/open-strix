@@ -1342,9 +1342,16 @@ class OpenStrixApp(DiscordMixin, SchedulerMixin, ToolsMixin, WebChatMixin):
             await self.discord_client.start(token)
             return
 
+        self.log_event("discord_token_missing", token_env=token_env_name)
+        discord_warning = (
+            f"Warning: no Discord token found in environment variable {token_env_name!r}. "
+            "Discord integration is disabled until it is configured."
+        )
+        print(discord_warning, flush=True)
+
         if self.web_ui_runner is not None:
             print(
-                "No Discord token configured. Local web UI available at "
+                "Local web UI available at "
                 f"{_web_ui_url(self.config.web_ui_host, self.config.web_ui_port)}",
                 flush=True,
             )
@@ -1352,10 +1359,7 @@ class OpenStrixApp(DiscordMixin, SchedulerMixin, ToolsMixin, WebChatMixin):
             return
 
         if self.api_runner is not None:
-            print(
-                "No Discord token configured. API-only mode is active.",
-                flush=True,
-            )
+            print("API-only mode is active.", flush=True)
             await asyncio.Event().wait()
             return
 
