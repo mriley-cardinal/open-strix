@@ -1906,7 +1906,52 @@ async def test_run_without_discord_token_announces_local_web_ui(
                 await app.worker_task
 
     out = capsys.readouterr().out
-    assert "No Discord token configured. Local web UI available at http://127.0.0.1:8084/" in out
+    assert "Warning: no Discord token found in environment variable 'DISCORD_TOKEN'." in out
+    assert "Local web UI available at http://127.0.0.1:8084/" in out
+
+
+@pytest.mark.asyncio
+async def test_run_without_discord_token_logs_missing_token_event(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class StopWait(Exception):
+        pass
+
+    class FakeEvent:
+        async def wait(self) -> None:
+            raise StopWait()
+
+    _stub_agent_factory(monkeypatch)
+    app = app_mod.OpenStrixApp(tmp_path)
+    monkeypatch.delenv(app.config.discord_token_env, raising=False)
+    monkeypatch.setattr(app.scheduler, "start", lambda: None)
+    monkeypatch.setattr(app, "_reload_scheduler_jobs", lambda: None)
+
+    async def fake_event_worker() -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(app, "_event_worker", fake_event_worker)
+    monkeypatch.setattr(app_mod.asyncio, "Event", lambda: FakeEvent())
+
+    try:
+        with pytest.raises(StopWait):
+            await app.run()
+    finally:
+        if app.worker_task is not None:
+            app.worker_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await app.worker_task
+
+    events = [
+        json.loads(line)
+        for line in app.layout.events_log.read_text(encoding="utf-8").splitlines()
+    ]
+    assert any(
+        event["type"] == "discord_token_missing"
+        and event["token_env"] == "DISCORD_TOKEN"
+        for event in events
+    )
 
 
 @pytest.mark.asyncio
